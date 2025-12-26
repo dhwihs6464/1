@@ -71,25 +71,38 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
-    // 首次加载时获取背景图片
+    // 优化：只加载一次，避免双重渲染和网络竞争
     const cached = getCachedBackground();
 
     if (cached) {
-      // 使用缓存的图片
+      // 使用缓存的图片，直接显示
       setBackgroundUrl(cached);
-    } else {
-      // 先加载低质量版本作为占位符
-      const lowQualityUrl = fetchNewBackground(true);
-      setBackgroundUrl(lowQualityUrl);
-
-      // 延迟加载高质量版本
-      const highQualityUrl = fetchNewBackground(false);
+      // 预加载验证：检查缓存是否仍然有效
       const img = new Image();
-      img.onload = () => {
-        setBackgroundUrl(highQualityUrl);
-        setCachedBackground(highQualityUrl);
+      img.onerror = () => {
+        // 缓存失效，加载新图
+        const newUrl = fetchNewBackground(false);
+        setBackgroundUrl(newUrl);
+        setCachedBackground(newUrl);
       };
-      img.src = highQualityUrl;
+      img.src = cached;
+    } else {
+      // 首次访问：直接加载高质量图，使用渐进式 JPEG 会自动从模糊到清晰
+      const highQualityUrl = fetchNewBackground(false);
+
+      // 使用 requestIdleCallback 延迟设置 URL，避免阻塞首次渲染
+      if ('requestIdleCallback' in window) {
+        requestIdleCallback(() => {
+          setBackgroundUrl(highQualityUrl);
+          setCachedBackground(highQualityUrl);
+        });
+      } else {
+        // 降级：使用 setTimeout
+        setTimeout(() => {
+          setBackgroundUrl(highQualityUrl);
+          setCachedBackground(highQualityUrl);
+        }, 100);
+      }
     }
   }, []);
 
